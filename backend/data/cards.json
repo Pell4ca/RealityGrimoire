@@ -1,0 +1,20 @@
+[
+  {
+    "id": "31415fb8-7fcf-4de8-90dc-109fa588ae8c",
+    "name": "モノ消しゴム",
+    "object_label": "消しゴム",
+    "rarity": "SSR",
+    "element": "light",
+    "hp": 109,
+    "atk": 43,
+    "def": 33,
+    "spd": 105,
+    "skill_name": "ミスキャンセル",
+    "skill_type": "heal",
+    "skill_cooldown": 3,
+    "skill_description": "自分のミスを消してHPを回復する。",
+    "flavor_text": "黒と青の紙に包まれた消しゴム。誤りを消す力がある。",
+    "image_url": "/static/cards/31415fb8-7fcf-4de8-90dc-109fa588ae8c.jpg",
+    "created_at": "2026-12-10T18:21:23+09:00"
+  }
+]
