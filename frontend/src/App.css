@@ -26,6 +26,14 @@ body {
   margin-bottom: 24px;
 }
 
+.header-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
 .app-header h1 {
   margin: 0 0 6px;
   font-size: 1.75rem;
@@ -36,6 +44,28 @@ body {
   margin: 0;
   color: #94a3b8;
   font-size: 0.95rem;
+}
+
+.tab-nav {
+  display: flex;
+  gap: 10px;
+}
+
+.tab-btn {
+  padding: 10px 18px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  border-radius: 8px;
+  border: 1px solid #475569;
+  background-color: #1e293b;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.tab-btn.active {
+  background-color: #38bdf8;
+  border-color: #38bdf8;
+  color: #0f172a;
 }
 
 .error-banner {
@@ -174,7 +204,7 @@ body {
   gap: 20px;
 }
 
-/* バトルカード本体 */
+/* 一覧用カード本体 */
 .battle-card {
   background: linear-gradient(160deg, #1e293b 0%, #0f172a 100%);
   border: 3px solid #64748b;
@@ -196,12 +226,10 @@ body {
 
 .battle-card.rarity-sr {
   border-color: #c084fc;
-  box-shadow: 0 8px 24px rgba(192, 132, 252, 0.25);
 }
 
 .battle-card.rarity-ssr {
   border-color: #facc15;
-  box-shadow: 0 8px 28px rgba(250, 204, 21, 0.35);
 }
 
 .card-header {
@@ -392,13 +420,444 @@ body {
   background-color: transparent;
   border: 1px solid #475569;
   color: #94a3b8;
-  font-size: 0.75rem;
-  padding: 4px 10px;
-  border-radius: 4px;
+  font-size: 0.8rem;
+  padding: 6px 12px;
+  border-radius: 6px;
   cursor: pointer;
 }
 
 .card-delete-btn:hover {
   border-color: #ef4444;
   color: #fca5a5;
+}
+
+/* =========================================
+   3vs3 バトル画面用スタイル
+   ========================================= */
+
+.battle-empty-box {
+  background-color: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 32px;
+  text-align: center;
+}
+
+.deck-select-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  background-color: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 16px 20px;
+  margin-bottom: 20px;
+}
+
+.deck-select-header h2 {
+  margin: 0 0 4px;
+  font-size: 1.2rem;
+}
+
+.deck-select-sub {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #94a3b8;
+}
+
+.deck-select-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.deck-pick-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  background-color: #1e293b;
+  border: 2px solid #334155;
+  border-radius: 10px;
+  padding: 12px;
+  color: #f8fafc;
+  cursor: pointer;
+}
+
+.deck-pick-card:hover:not(:disabled) {
+  border-color: #38bdf8;
+}
+
+.deck-pick-card.selected {
+  border-color: #22c55e;
+  background-color: #142823;
+}
+
+.deck-pick-card:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.deck-order-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background-color: #22c55e;
+  color: #052e16;
+  font-size: 0.75rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.deck-pick-top {
+  display: flex;
+  gap: 8px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.deck-pick-rarity {
+  color: #facc15;
+}
+
+.deck-pick-elem {
+  color: #94a3b8;
+}
+
+.deck-pick-img {
+  width: 100%;
+  height: 110px;
+  object-fit: cover;
+  border-radius: 6px;
+  background-color: #020617;
+}
+
+.deck-pick-name {
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.deck-pick-stats,
+.deck-pick-skill {
+  font-size: 0.75rem;
+  color: #cbd5e1;
+}
+
+.battle-arena {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.battle-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background-color: #1e293b;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid #334155;
+}
+
+.turn-badge {
+  background-color: #38bdf8;
+  color: #0f172a;
+  font-weight: 800;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.9rem;
+}
+
+.battle-rule-hint {
+  font-size: 0.85rem;
+  color: #cbd5e1;
+}
+
+.field-zone {
+  background-color: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.zone-label {
+  margin: 0 0 12px;
+  font-size: 0.95rem;
+  color: #cbd5e1;
+}
+
+.field-cards-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+@media (max-width: 768px) {
+  .field-cards-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.unit-card {
+  background-color: #0f172a;
+  border: 2px solid #334155;
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.unit-card.unit-dead {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.unit-card.unit-actor-selected {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+}
+
+.unit-card.unit-target-selected {
+  border-color: #ef4444;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.35);
+}
+
+.unit-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.unit-rarity {
+  font-size: 0.72rem;
+  font-weight: 800;
+  background-color: #334155;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.unit-name {
+  font-weight: 700;
+  font-size: 0.95rem;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.unit-elem {
+  font-size: 0.75rem;
+  color: #cbd5e1;
+}
+
+.unit-img {
+  width: 100%;
+  height: 110px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.hp-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hp-bar-text {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.hp-bar-bg {
+  width: 100%;
+  height: 8px;
+  background-color: #334155;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.hp-bar-fill {
+  height: 100%;
+  transition: width 0.25s ease;
+}
+
+.hp-bar-fill.player-hp {
+  background-color: #22c55e;
+}
+
+.hp-bar-fill.enemy-hp {
+  background-color: #ef4444;
+}
+
+.unit-mini-stats {
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+.unit-status-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 22px;
+}
+
+.tag-ct,
+.tag-buff,
+.tag-actor,
+.tag-target,
+.tag-dead {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.tag-ct {
+  background-color: #1e293b;
+  color: #cbd5e1;
+}
+
+.tag-buff {
+  background-color: #ca8a04;
+  color: #fefce8;
+}
+
+.tag-actor {
+  background-color: #0284c7;
+  color: #fff;
+}
+
+.tag-target {
+  background-color: #dc2626;
+  color: #fff;
+}
+
+.tag-dead {
+  background-color: #450a0a;
+  color: #fca5a5;
+}
+
+.command-panel {
+  background-color: #1e293b;
+  border: 2px solid #38bdf8;
+  border-radius: 12px;
+  padding: 16px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.command-actor-line {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.command-skill-detail {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #cbd5e1;
+}
+
+.command-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.cmd-btn {
+  padding: 10px 16px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  border-radius: 8px;
+  border: 1px solid #475569;
+  background-color: #0f172a;
+  color: #f8fafc;
+  cursor: pointer;
+}
+
+.cmd-btn.active {
+  border-color: #38bdf8;
+  background-color: #0c4a6e;
+}
+
+.cmd-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.execute-turn-btn {
+  padding: 10px 20px;
+  font-size: 0.95rem;
+  font-weight: 800;
+  border-radius: 8px;
+  border: none;
+  background-color: #22c55e;
+  color: #052e16;
+  cursor: pointer;
+}
+
+.execute-turn-btn:hover {
+  background-color: #4ade80;
+}
+
+.result-banner {
+  border-radius: 12px;
+  padding: 20px;
+  text-align: center;
+}
+
+.result-banner.result-win {
+  background-color: #14532d;
+  border: 2px solid #22c55e;
+}
+
+.result-banner.result-lose {
+  background-color: #450a0a;
+  border: 2px solid #ef4444;
+}
+
+.result-banner h2 {
+  margin: 0 0 14px;
+}
+
+.result-actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+.battle-log-box {
+  background-color: #020617;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.battle-log-box h3 {
+  margin: 0 0 10px;
+  font-size: 0.95rem;
+  color: #94a3b8;
+}
+
+.battle-log-list {
+  margin: 0;
+  padding-left: 18px;
+  max-height: 180px;
+  overflow-y: auto;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: #e2e8f0;
 }
