@@ -1,13 +1,14 @@
 // 保存先: card-battle-app/frontend/src/App.jsx
 import { useEffect, useRef, useState } from "react";
 import CardItem from "./components/CardItem";
+import CardCollection from "./components/CardCollection";
 import BattleArena from "./components/BattleArena";
 import "./App.css";
 
 const API_BASE_URL = "http://127.0.0.1:5001";
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState("scan"); // "scan" | "battle"
+  const [activeTab, setActiveTab] = useState("scan"); // "scan" | "collection" | "battle"
   const [cards, setCards] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState("");
@@ -116,7 +117,7 @@ export default function App() {
   };
 
   const handleDeleteCard = async (cardId, cardName) => {
-    if (!window.confirm(`「${cardName}」を削除しますか？`)) {
+    if (!window.confirm(`「${cardName}」を図鑑から削除しますか？`)) {
       return;
     }
 
@@ -143,31 +144,46 @@ export default function App() {
   return (
     <div className="app-container">
       <header className="app-header">
-        <div className="header-top-row">
-          <div>
-            <h1>Object Scan Card Battler</h1>
-            <p className="app-subtitle">
-              現実の物体写真をスキャンしてバトルカードを生成・対戦します
-            </p>
-          </div>
-
-          <nav className="tab-nav" aria-label="メインメニュー">
-            <button
-              type="button"
-              className={`tab-btn ${activeTab === "scan" ? "active" : ""}`}
-              onClick={() => setActiveTab("scan")}
-            >
-              カード生成・一覧 ({cards.length})
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${activeTab === "battle" ? "active" : ""}`}
-              onClick={() => setActiveTab("battle")}
-            >
-              3vs3 バトル
-            </button>
-          </nav>
+        <div className="grimoire-title-block">
+          <svg
+            className="grimoire-crest"
+            viewBox="0 0 120 24"
+            aria-hidden="true"
+          >
+            <line x1="0" y1="12" x2="44" y2="12" />
+            <polygon points="60,2 70,12 60,22 50,12" />
+            <line x1="76" y1="12" x2="120" y2="12" />
+          </svg>
+          <h1 className="app-title-en">Reality Grimoire</h1>
+          <p className="app-title-ja">— リアリティグリモワール —</p>
+          <p className="app-subtitle">
+            現世の物体を魔導書へ刻み、召喚したカードで3vs3の決闘を行う
+          </p>
         </div>
+
+        <nav className="tab-nav" aria-label="メインメニュー">
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === "scan" ? "active" : ""}`}
+            onClick={() => setActiveTab("scan")}
+          >
+            召喚
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === "collection" ? "active" : ""}`}
+            onClick={() => setActiveTab("collection")}
+          >
+            魔導図鑑 ({cards.length})
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === "battle" ? "active" : ""}`}
+            onClick={() => setActiveTab("battle")}
+          >
+            3vs3バトル
+          </button>
+        </nav>
       </header>
 
       {errorMessage && (
@@ -176,14 +192,18 @@ export default function App() {
         </div>
       )}
 
-      {activeTab === "scan" ? (
+      {activeTab === "scan" && (
         <main className="main-content">
           <section className="scan-section">
             <div className="scan-panel">
-              <h2>1. 物体スキャン・カード生成</h2>
+              <h2>召喚の儀式 — Object Scan</h2>
+              <p className="scan-lead">
+                現実の物体写真を読み込ませ、固有の属性・能力・魔導スキルを持つカードを召喚します。
+              </p>
+
               <form onSubmit={handleGenerate} className="upload-form">
                 <label className="file-input-label">
-                  <span>画像ファイルを選択（JPEG / PNG / WebP）</span>
+                  <span>媒介となる画像を選択（JPEG / PNG / WebP）</span>
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -212,53 +232,59 @@ export default function App() {
                   disabled={!selectedFile || isGenerating}
                 >
                   {isGenerating
-                    ? "AI解析・カード生成中..."
+                    ? "魔導解析・召喚詠唱中..."
                     : "カードを召喚する"}
                 </button>
               </form>
+
+              <div className="scan-status-bar">
+                <span>現在の魔導図鑑登録数: {cards.length} 枚</span>
+                <button
+                  type="button"
+                  className="link-inline-btn"
+                  onClick={() => setActiveTab("collection")}
+                >
+                  魔導図鑑を見る →
+                </button>
+              </div>
             </div>
 
-            {latestCard && (
-              <div className="latest-card-panel">
-                <h2>最新の生成カード</h2>
+            <div className="latest-card-panel">
+              <h2>最新の召喚カード</h2>
+              {latestCard ? (
                 <CardItem
                   card={latestCard}
                   apiBaseUrl={API_BASE_URL}
                   onDelete={handleDeleteCard}
                 />
-              </div>
-            )}
-          </section>
-
-          <section className="deck-section">
-            <div className="section-header-row">
-              <h2>2. 生成済みカード一覧（{cards.length}枚）</h2>
-              <span className="deck-hint">
-                3vs3バトルには最低3枚のカードが必要です
-              </span>
+              ) : (
+                <div className="latest-card-placeholder">
+                  <p>
+                    画像を送信すると、召喚されたカードがここに顕現します。
+                  </p>
+                  <p className="placeholder-sub">
+                    召喚済みのカードは「魔導図鑑」タブから一覧・詳細を確認できます。
+                  </p>
+                </div>
+              )}
             </div>
-
-            {isLoadingCards ? (
-              <p className="status-text">カード一覧を読み込み中...</p>
-            ) : cards.length === 0 ? (
-              <p className="status-text">
-                保存されたカードがありません。上のフォームから画像を送信してください。
-              </p>
-            ) : (
-              <div className="cards-grid">
-                {cards.map((card) => (
-                  <CardItem
-                    key={card.id}
-                    card={card}
-                    apiBaseUrl={API_BASE_URL}
-                    onDelete={handleDeleteCard}
-                  />
-                ))}
-              </div>
-            )}
           </section>
         </main>
-      ) : (
+      )}
+
+      {activeTab === "collection" && (
+        <main className="main-content">
+          <CardCollection
+            cards={cards}
+            isLoading={isLoadingCards}
+            apiBaseUrl={API_BASE_URL}
+            onDelete={handleDeleteCard}
+            onGoToScan={() => setActiveTab("scan")}
+          />
+        </main>
+      )}
+
+      {activeTab === "battle" && (
         <main className="main-content">
           <BattleArena
             cards={cards}

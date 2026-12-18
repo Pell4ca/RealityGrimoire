@@ -65,6 +65,7 @@ SKILL_COOLDOWNS = {
     "pierce":2,
     "buff_atk":2,
     "heal":3,
+    "taunt_guard":3,
 }
 
 # OpenAI Structured Outputs 用 JSON　Schema
@@ -110,7 +111,7 @@ CARD_AI_SCHEMA = {
                 },
                 "skill_type": {
                     "type": "string",
-                    "enum": ["heavy_attack", "heal", "buff_atk", "pierce"],
+                    "enum": ["heavy_attack", "heal", "buff_atk", "pierce","taunt_guard"],
                     "description": "必殺技の効果種別",
                 },
                 "skill_description": {
@@ -256,6 +257,8 @@ def generate_card():
         "重み(hp_weight, atk_weight, def_weight, spd_weight)は、"
         "硬い・重い物質はdefやhpを高く、鋭い・熱や電気を扱う物体はatkを高く、"
         "軽い・小型・通信や移動に関わる物体はspdを高くするなど、特徴に応じて差をつけてください。"
+        "防御上昇と全体挑発を行う skill_type 'taunt_guard' の割り当ても検討してください。"
+        "taunt_guard の説明文では、敵の攻撃を自身に惹きつける旨を記述すること。"
     )
     user_prompt = (
         f"この写真に写っている物体からレアリティ「{rarity}」に相応しい"

@@ -3,10 +3,120 @@ import { useState } from "react";
 import {
   ELEMENT_LABELS,
   SKILL_TYPE_LABELS,
+  applyEndOfTurnEffects,
   buildCpuDeck,
+  buildTurnActionQueue,
   createBattleUnit,
-  executeBattleTurn,
+  executeSingleStep,
+  getActiveTauntUnit,
+  isSelfTargetSkillType,
 } from "../utils/battleLogic";
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function BattleEffectOverlay({ effect }) {
+  if (!effect) return null;
+
+  return (
+    <div className={`fx-overlay fx-type-${effect.type}`} aria-hidden="true">
+      {effect.type === "slash" && (
+        <svg viewBox="0 0 120 120" className="fx-svg">
+          <path
+            d="M 18 102 L 102 18"
+            className="fx-slash-line"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 28 108 L 108 28"
+            className="fx-slash-subline"
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
+
+      {effect.type === "heavy_slash" && (
+        <svg viewBox="0 0 120 120" className="fx-svg">
+          <path
+            d="M 15 105 L 105 15"
+            className="fx-heavy-line-1"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 15 15 L 105 105"
+            className="fx-heavy-line-2"
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
+
+      {effect.type === "pierce" && (
+        <svg viewBox="0 0 120 120" className="fx-svg">
+          <polygon
+            points="60,8 72,60 60,112 48,60"
+            className="fx-pierce-spear"
+          />
+          <circle cx="60" cy="60" r="34" className="fx-pierce-ring" />
+        </svg>
+      )}
+
+      {effect.type === "buff" && (
+        <svg viewBox="0 0 120 120" className="fx-svg">
+          <polygon
+            points="60,12 102,36 102,84 60,108 18,84 18,36"
+            className="fx-buff-shield"
+          />
+          <path
+            d="M 60 85 L 60 35 M 42 52 L 60 35 L 78 52"
+            className="fx-buff-arrow"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      )}
+
+      {effect.type === "heal" && (
+        <svg viewBox="0 0 120 120" className="fx-svg">
+          <path
+            d="M 60 22 L 60 98 M 22 60 L 98 60"
+            className="fx-heal-cross"
+            strokeLinecap="round"
+          />
+          <circle cx="32" cy="36" r="5" className="fx-heal-dot" />
+          <circle cx="88" cy="34" r="4" className="fx-heal-dot" />
+          <circle cx="36" cy="86" r="4" className="fx-heal-dot" />
+          <circle cx="86" cy="84" r="5" className="fx-heal-dot" />
+        </svg>
+      )}
+
+      {effect.type === "taunt_guard" && (
+        <svg viewBox="0 0 120 120" className="fx-svg">
+          <path
+            d="M 60 10 L 104 26 L 98 72 C 94 92 78 105 60 112 C 42 105 26 92 22 72 L 16 26 Z"
+            className="fx-taunt-shield"
+          />
+          <circle cx="60" cy="58" r="22" className="fx-taunt-target-ring" />
+          <path
+            d="M 60 28 L 60 44 M 60 72 L 60 88 M 30 58 L 46 58 M 74 58 L 90 58"
+            className="fx-taunt-crosshair"
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
+
+      <span
+        className={`fx-popup-text ${
+          effect.type === "taunt_guard"
+            ? "fx-popup-taunt"
+            : effect.isPositive
+            ? "fx-popup-positive"
+            : "fx-popup-damage"
+        }`}
+      >
+        {effect.popupText}
+      </span>
+    </div>
+  );
+}
 
 export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
   const [phase, setPhase] = useState("select"); // "select" | "battle" | "result"
@@ -22,7 +132,10 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
   const [selectedActionType, setSelectedActionType] = useState("attack");
   const [selectedTargetUid, setSelectedTargetUid] = useState("");
 
-  // デッキ選択のトグル（最大3枚）
+  const [isAnimating, setIsAnimating] = useState(false);
+  const [activeEffect, setActiveEffect] = useState(null);
+  const [turnBannerText, setTurnBannerText] = useState("");
+
   const handleToggleDeckCard = (cardId) => {
     setSelectedDeckIds((prev) => {
       if (prev.includes(cardId)) {
@@ -35,7 +148,6 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
     });
   };
 
-  // バトル開始初期化
   const handleStartBattle = () => {
     if (selectedDeckIds.length !== 3) return;
 
@@ -54,9 +166,12 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
     setEnemyUnits(eUnits);
     setTurnNumber(1);
     setLogs([
-      "バトル開始！ 行動する自軍カード・コマンド・攻撃対象を選んでターンを実行してください。",
+      "決闘開始！ 行動する自軍カード・コマンド・攻撃対象を選んでターンを実行してください。",
     ]);
     setWinner(null);
+    setActiveEffect(null);
+    setTurnBannerText("");
+    setIsAnimating(false);
 
     setSelectedActorUid(pUnits[0].uid);
     setSelectedActionType("attack");
@@ -64,61 +179,122 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
     setPhase("battle");
   };
 
-  // 行動する味方カードを変更したときの処理
   const handleSelectActor = (unit) => {
-    if (unit.currentHp <= 0) return;
+    if (unit.currentHp <= 0 || isAnimating) return;
     setSelectedActorUid(unit.uid);
     if (unit.currentCooldown > 0 && selectedActionType === "skill") {
       setSelectedActionType("attack");
     }
   };
 
-  // 1ターン実行ハンドラ
-  const handleExecuteTurn = () => {
+  const handleExecuteTurn = async () => {
+    if (isAnimating) return;
+
     const activeActor = playerUnits.find((u) => u.uid === selectedActorUid);
     if (!activeActor || activeActor.currentHp <= 0) return;
 
     const isSelfSkill =
       selectedActionType === "skill" &&
-      (activeActor.card.skill_type === "heal" ||
-        activeActor.card.skill_type === "buff_atk");
+      isSelfTargetSkillType(activeActor.card.skill_type);
 
-    const activeTarget = enemyUnits.find((u) => u.uid === selectedTargetUid);
+    const activeEnemyTaunter = getActiveTauntUnit(enemyUnits);
+    const resolvedTargetUid = activeEnemyTaunter
+      ? activeEnemyTaunter.uid
+      : selectedTargetUid;
+    const activeTarget = enemyUnits.find((u) => u.uid === resolvedTargetUid);
+
     if (!isSelfSkill && (!activeTarget || activeTarget.currentHp <= 0)) {
       return;
     }
 
-    const result = executeBattleTurn({
-      playerUnits,
-      enemyUnits,
+    setIsAnimating(true);
+
+    let currentPlayers = playerUnits;
+    let currentEnemies = enemyUnits;
+
+    const queue = buildTurnActionQueue({
+      playerUnits: currentPlayers,
+      enemyUnits: currentEnemies,
       playerAction: {
         actorUid: activeActor.uid,
         actionType: selectedActionType,
         targetUid: activeTarget ? activeTarget.uid : null,
       },
-      turnNumber,
     });
 
-    setPlayerUnits(result.playerUnits);
-    setEnemyUnits(result.enemyUnits);
-    setLogs((prev) => [...prev, ...result.logs]);
+    setLogs((prev) => [...prev, `--- 第 ${turnNumber} ターン ---`]);
 
-    if (result.winner) {
-      setWinner(result.winner);
-      setPhase("result");
-      return;
+    for (let i = 0; i < queue.length; i += 1) {
+      const step = queue[i];
+      const orderLabel = i === 0 ? "先攻" : "後攻";
+      const sideLabel = step.side === "player" ? "自軍の行動" : "相手の行動";
+      setTurnBannerText(`${orderLabel}：${sideLabel}`);
+
+      const stepResult = executeSingleStep({
+        playerUnits: currentPlayers,
+        enemyUnits: currentEnemies,
+        step,
+      });
+
+      currentPlayers = stepResult.playerUnits;
+      currentEnemies = stepResult.enemyUnits;
+
+      setPlayerUnits(currentPlayers);
+      setEnemyUnits(currentEnemies);
+
+      if (stepResult.log) {
+        setLogs((prev) => [...prev, stepResult.log]);
+      }
+
+      if (stepResult.effect) {
+        setActiveEffect(stepResult.effect);
+        await sleep(900);
+        setActiveEffect(null);
+      } else {
+        await sleep(450);
+      }
+
+      if (stepResult.winner) {
+        const endMsg =
+          stepResult.winner === "player"
+            ? "相手チームが全滅した！ プレイヤーの勝利！"
+            : "自軍チームが全滅した... プレイヤーの敗北...";
+        setLogs((prev) => [...prev, endMsg]);
+        setWinner(stepResult.winner);
+        setTurnBannerText("");
+        setIsAnimating(false);
+        setPhase("result");
+        return;
+      }
+
+      if (i < queue.length - 1) {
+        await sleep(250);
+      }
     }
 
-    // 次ターン用に生存カードをデフォルト選択状態へ更新
-    const nextAlivePlayer =
-      result.playerUnits.find(
-        (u) => u.uid === selectedActorUid && u.currentHp > 0
-      ) || result.playerUnits.find((u) => u.currentHp > 0);
+    // ターン終了時のCTおよび防御＆挑発ターン減少
+    const afterTurn = applyEndOfTurnEffects({
+      playerUnits: currentPlayers,
+      enemyUnits: currentEnemies,
+    });
+    currentPlayers = afterTurn.playerUnits;
+    currentEnemies = afterTurn.enemyUnits;
+    setPlayerUnits(currentPlayers);
+    setEnemyUnits(currentEnemies);
 
+    // 次ターン用に生存カード（敵に挑発者がいれば最優先）をデフォルト選択
+    const nextAlivePlayer =
+      currentPlayers.find(
+        (u) => u.uid === selectedActorUid && u.currentHp > 0
+      ) || currentPlayers.find((u) => u.currentHp > 0);
+
+    const nextTaunter = getActiveTauntUnit(currentEnemies);
     const nextAliveEnemy =
-      result.enemyUnits.find(
+      nextTaunter ||
+      currentEnemies.find(
         (u) => u.uid === selectedTargetUid && u.currentHp > 0
-      ) || result.enemyUnits.find((u) => u.currentHp > 0);
+      ) ||
+      currentEnemies.find((u) => u.currentHp > 0);
 
     if (nextAlivePlayer) {
       setSelectedActorUid(nextAlivePlayer.uid);
@@ -130,35 +306,35 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
       setSelectedTargetUid(nextAliveEnemy.uid);
     }
 
+    setTurnBannerText("");
     setTurnNumber((prev) => prev + 1);
+    setIsAnimating(false);
   };
 
-  // 1. 所持カードが3枚未満の場合
   if (cards.length < 3) {
     return (
       <section className="battle-empty-box">
-        <h2>3vs3 バトルモード</h2>
+        <h2>3vs3 魔導決闘</h2>
         <p>
-          バトルを開始するには最低 <strong>3枚</strong> のカードが必要です（現在{" "}
+          決闘を開始するには最低 <strong>3枚</strong> のカードが必要です（現在{" "}
           {cards.length} 枚）。
         </p>
         <button type="button" className="generate-btn" onClick={onGoToScan}>
-          カード生成画面へ戻る
+          召喚画面へ戻る
         </button>
       </section>
     );
   }
 
-  // 2. デッキ編成フェーズ
   if (phase === "select") {
     return (
       <section className="deck-select-section">
         <div className="deck-select-header">
           <div>
-            <h2>デッキ編成（3枚選択してください）</h2>
+            <h2>魔導デッキ編成（3枚選択してください）</h2>
             <p className="deck-select-sub">
               選択中: <strong>{selectedDeckIds.length} / 3 枚</strong>
-              （相手チームは保存済みカードからランダムで3枚選出されます）
+              （相手チームは魔導図鑑からランダムで3枚選出されます）
             </p>
           </div>
           <button
@@ -167,7 +343,7 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
             disabled={selectedDeckIds.length !== 3}
             onClick={handleStartBattle}
           >
-            この3枚でバトル開始
+            この3枚で決闘開始
           </button>
         </div>
 
@@ -214,24 +390,32 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
     );
   }
 
-  // 3. バトル進行 & リザルトフェーズ
   const activeActor = playerUnits.find((u) => u.uid === selectedActorUid);
   const isSelfTargetSkill =
     selectedActionType === "skill" &&
     activeActor &&
-    (activeActor.card.skill_type === "heal" ||
-      activeActor.card.skill_type === "buff_atk");
+    isSelfTargetSkillType(activeActor.card.skill_type);
+
+  const activeEnemyTaunter = getActiveTauntUnit(enemyUnits);
+  const effectiveTargetUid = activeEnemyTaunter
+    ? activeEnemyTaunter.uid
+    : selectedTargetUid;
 
   return (
     <section className="battle-arena">
       <div className="battle-topbar">
         <span className="turn-badge">TURN {turnNumber}</span>
-        <span className="battle-rule-hint">
-          属性相性: 火＞木＞水＞火 / 光⇔闇 (1.5倍) ・ 1ターン1体行動
-        </span>
+        {turnBannerText ? (
+          <span className="turn-action-indicator">{turnBannerText}</span>
+        ) : (
+          <span className="battle-rule-hint">
+            属性相性: 火＞木＞水＞火 / 光⇔闇 (1.5倍) ・ 1ターン1体行動
+          </span>
+        )}
         <button
           type="button"
           className="card-delete-btn"
+          disabled={isAnimating}
           onClick={() => setPhase("select")}
         >
           デッキ編成へ戻る
@@ -241,35 +425,62 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
       {/* 相手フィールド */}
       <div className="field-zone enemy-zone">
         <h3 className="zone-label">
-          相手チーム（クリックで攻撃対象を選択）
+          {activeEnemyTaunter
+            ? `相手チーム（挑発発動中：攻撃対象が「${activeEnemyTaunter.card.name}」に固定されています）`
+            : "相手チーム（クリックで攻撃対象を選択）"}
         </h3>
         <div className="field-cards-row">
           {enemyUnits.map((unit) => {
             const isDead = unit.currentHp <= 0;
+            const isTaunting = !isDead && unit.tauntGuardTurns > 0;
+            const isTauntLockedOut =
+              !isDead &&
+              Boolean(activeEnemyTaunter) &&
+              activeEnemyTaunter.uid !== unit.uid;
             const isTarget =
-              !isDead && !isSelfTargetSkill && selectedTargetUid === unit.uid;
+              !isDead &&
+              !isSelfTargetSkill &&
+              !isAnimating &&
+              effectiveTargetUid === unit.uid;
+            const isActingNow = activeEffect?.actorUid === unit.uid;
+            const targetEffect =
+              activeEffect?.targetUid === unit.uid ? activeEffect : null;
             const hpPercent = Math.max(
               0,
               Math.round((unit.currentHp / unit.maxHp) * 100)
             );
+            const canClickEnemy = !isDead && !isAnimating && !isTauntLockedOut;
 
             return (
               <div
                 key={unit.uid}
                 role="button"
-                tabIndex={isDead ? -1 : 0}
+                tabIndex={canClickEnemy ? 0 : -1}
                 onClick={() => {
-                  if (!isDead) setSelectedTargetUid(unit.uid);
+                  if (canClickEnemy) setSelectedTargetUid(unit.uid);
                 }}
                 onKeyDown={(e) => {
-                  if (!isDead && (e.key === "Enter" || e.key === " ")) {
+                  if (canClickEnemy && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
                     setSelectedTargetUid(unit.uid);
                   }
                 }}
-                className={`unit-card ${isDead ? "unit-dead" : ""} ${
-                  isTarget ? "unit-target-selected" : ""
-                }`}
+                className={[
+                  "unit-card",
+                  isDead ? "unit-dead" : "",
+                  isTaunting ? "unit-taunting" : "",
+                  isTauntLockedOut ? "unit-taunt-locked" : "",
+                  isTarget ? "unit-target-selected" : "",
+                  isActingNow ? "unit-lunge-down" : "",
+                  targetEffect && !targetEffect.isPositive
+                    ? "unit-hit-shake"
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
               >
+                <BattleEffectOverlay effect={targetEffect} />
+
                 <div className="unit-header">
                   <span className="unit-rarity">{unit.card.rarity}</span>
                   <span className="unit-name">{unit.card.name}</span>
@@ -300,7 +511,11 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
                 </div>
 
                 <div className="unit-mini-stats">
-                  ATK:{unit.card.atk} / DEF:{unit.card.def} / SPD:{unit.card.spd}
+                  ATK:{unit.card.atk} / DEF:
+                  {isTaunting
+                    ? `${unit.card.def}→${unit.card.def * 2}`
+                    : unit.card.def}{" "}
+                  / SPD:{unit.card.spd}
                 </div>
 
                 <div className="unit-status-tags">
@@ -316,8 +531,18 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
                       {unit.hasAtkBuff && (
                         <span className="tag-buff">ATK1.3倍中</span>
                       )}
+                      {isTaunting && (
+                        <span className="tag-taunt">
+                          挑発＆DEF2倍(残{unit.tauntGuardTurns}T)
+                        </span>
+                      )}
+                      {isActingNow && (
+                        <span className="tag-acting">行動中!</span>
+                      )}
                       {isTarget && (
-                        <span className="tag-target">攻撃対象</span>
+                        <span className="tag-target">
+                          {activeEnemyTaunter ? "強制対象" : "攻撃対象"}
+                        </span>
                       )}
                     </>
                   )}
@@ -337,8 +562,8 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
         >
           <h2>
             {winner === "player"
-              ? "VICTORY! プレイヤーの勝利！"
-              : "DEFEAT... プレイヤーの敗北..."}
+              ? "VICTORY — 魔導決闘に勝利！"
+              : "DEFEAT — 魔導決闘に敗北..."}
           </h2>
           <div className="result-actions">
             <button
@@ -382,6 +607,7 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
               className={`cmd-btn ${
                 selectedActionType === "attack" ? "active" : ""
               }`}
+              disabled={isAnimating}
               onClick={() => setSelectedActionType("attack")}
             >
               通常攻撃
@@ -392,7 +618,9 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
               className={`cmd-btn ${
                 selectedActionType === "skill" ? "active" : ""
               }`}
-              disabled={!activeActor || activeActor.currentCooldown > 0}
+              disabled={
+                isAnimating || !activeActor || activeActor.currentCooldown > 0
+              }
               onClick={() => setSelectedActionType("skill")}
             >
               {activeActor
@@ -405,10 +633,15 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
             <button
               type="button"
               className="execute-turn-btn"
+              disabled={isAnimating}
               onClick={handleExecuteTurn}
             >
-              {isSelfTargetSkill
+              {isAnimating
+                ? "ターン演出中..."
+                : isSelfTargetSkill
                 ? "自分に使用してターン実行"
+                : activeEnemyTaunter
+                ? `「${activeEnemyTaunter.card.name}」へターン実行`
                 : "選択した対象へターン実行"}
             </button>
           </div>
@@ -423,7 +656,12 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
         <div className="field-cards-row">
           {playerUnits.map((unit) => {
             const isDead = unit.currentHp <= 0;
-            const isActor = !isDead && selectedActorUid === unit.uid;
+            const isTaunting = !isDead && unit.tauntGuardTurns > 0;
+            const isActor =
+              !isDead && !isAnimating && selectedActorUid === unit.uid;
+            const isActingNow = activeEffect?.actorUid === unit.uid;
+            const targetEffect =
+              activeEffect?.targetUid === unit.uid ? activeEffect : null;
             const hpPercent = Math.max(
               0,
               Math.round((unit.currentHp / unit.maxHp) * 100)
@@ -433,17 +671,33 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
               <div
                 key={unit.uid}
                 role="button"
-                tabIndex={isDead ? -1 : 0}
+                tabIndex={isDead || isAnimating ? -1 : 0}
                 onClick={() => handleSelectActor(unit)}
                 onKeyDown={(e) => {
-                  if (!isDead && (e.key === "Enter" || e.key === " ")) {
+                  if (
+                    !isDead &&
+                    !isAnimating &&
+                    (e.key === "Enter" || e.key === " ")
+                  ) {
+                    e.preventDefault();
                     handleSelectActor(unit);
                   }
                 }}
-                className={`unit-card ${isDead ? "unit-dead" : ""} ${
-                  isActor ? "unit-actor-selected" : ""
-                }`}
+                className={[
+                  "unit-card",
+                  isDead ? "unit-dead" : "",
+                  isTaunting ? "unit-taunting" : "",
+                  isActor ? "unit-actor-selected" : "",
+                  isActingNow ? "unit-lunge-up" : "",
+                  targetEffect && !targetEffect.isPositive
+                    ? "unit-hit-shake"
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
               >
+                <BattleEffectOverlay effect={targetEffect} />
+
                 <div className="unit-header">
                   <span className="unit-rarity">{unit.card.rarity}</span>
                   <span className="unit-name">{unit.card.name}</span>
@@ -474,7 +728,11 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
                 </div>
 
                 <div className="unit-mini-stats">
-                  ATK:{unit.card.atk} / DEF:{unit.card.def} / SPD:{unit.card.spd}
+                  ATK:{unit.card.atk} / DEF:
+                  {isTaunting
+                    ? `${unit.card.def}→${unit.card.def * 2}`
+                    : unit.card.def}{" "}
+                  / SPD:{unit.card.spd}
                 </div>
 
                 <div className="unit-status-tags">
@@ -490,6 +748,14 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
                       {unit.hasAtkBuff && (
                         <span className="tag-buff">ATK1.3倍中</span>
                       )}
+                      {isTaunting && (
+                        <span className="tag-taunt">
+                          挑発＆DEF2倍(残{unit.tauntGuardTurns}T)
+                        </span>
+                      )}
+                      {isActingNow && (
+                        <span className="tag-acting">行動中!</span>
+                      )}
                       {isActor && <span className="tag-actor">行動選択中</span>}
                     </>
                   )}
@@ -502,11 +768,12 @@ export default function BattleArena({ cards, apiBaseUrl, onGoToScan }) {
 
       {/* バトルログ */}
       <div className="battle-log-box">
-        <h3>バトルログ</h3>
+        <h3>魔導決闘ログ</h3>
         <ul className="battle-log-list">
-          {[...logs].reverse().map((entry, idx) => (
-            <li key={`${turnNumber}-${idx}`}>{entry}</li>
-          ))}
+          {[...logs].reverse().map((entry, idx) => {
+            const originalIndex = logs.length - 1 - idx;
+            return <li key={originalIndex}>{entry}</li>;
+          })}
         </ul>
       </div>
     </section>

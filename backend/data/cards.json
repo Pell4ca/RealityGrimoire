@@ -52,5 +52,23 @@
     "flavor_text": "白と青のプラスチック製消しゴム。書き間違いをやさしく消す。",
     "image_url": "/static/cards/05514191-889e-4b98-9006-60c6cc041259.jpg",
     "created_at": "2026-12-15T13:07:27+09:00"
+  },
+  {
+    "id": "20898141-ae86-40de-b428-a1ba0ba35c6b",
+    "name": "聖なる盾翼",
+    "object_label": "盾",
+    "rarity": "SR",
+    "element": "light",
+    "hp": 124,
+    "atk": 36,
+    "def": 78,
+    "spd": 22,
+    "skill_name": "光翼の防衛",
+    "skill_type": "taunt_guard",
+    "skill_cooldown": 3,
+    "skill_description": "自身の防御力を大幅に高め、味方全体の攻撃を自身に引き付ける。",
+    "flavor_text": "光り輝く紋章が施された堅牢な盾、守護の力を宿す神聖な武具。",
+    "image_url": "/static/cards/20898141-ae86-40de-b428-a1ba0ba35c6b.jpg",
+    "created_at": "2026-12-18T14:05:11+09:00"
   }
 ]

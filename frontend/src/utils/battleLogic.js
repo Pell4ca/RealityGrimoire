@@ -21,11 +21,9 @@ export const SKILL_TYPE_LABELS = {
   pierce: "防御貫通",
   buff_atk: "攻撃強化 (次撃1.3倍)",
   heal: "自己回復 (最大HP30%)",
+  taunt_guard: "防御＆挑発 (DEF2倍/2T)",
 };
 
-/**
- * 属性相性倍率を返す（有利: 1.5, 不利: 0.75, 等倍: 1.0）
- */
 export function getElementMultiplier(attackerElement, defenderElement) {
   const relation = ELEMENT_ADVANTAGE[attackerElement];
   if (!relation) return 1.0;
@@ -35,9 +33,23 @@ export function getElementMultiplier(attackerElement, defenderElement) {
 }
 
 /**
- * カードデータから戦闘用ユニットオブジェクトを生成する
- * CPUで同一カードが重複選出された場合でも識別できるよう一意の uid を付与する
+ * 自分対象スキル（敵ターゲット不要）かどうかを判定する
  */
+export function isSelfTargetSkillType(skillType) {
+  return (
+    skillType === "heal" ||
+    skillType === "buff_atk" ||
+    skillType === "taunt_guard"
+  );
+}
+
+/**
+ * 指定チーム内で現在挑発状態（生存かつ残りターン > 0）のユニットを返す
+ */
+export function getActiveTauntUnit(units) {
+  return units.find((u) => u.currentHp > 0 && u.tauntGuardTurns > 0) || null;
+}
+
 export function createBattleUnit(card, side, slotIndex) {
   return {
     uid: `${side}-${slotIndex}-${card.id}`,
@@ -48,13 +60,10 @@ export function createBattleUnit(card, side, slotIndex) {
     maxHp: card.hp,
     currentCooldown: 0,
     hasAtkBuff: false,
+    tauntGuardTurns: 0,
   };
 }
 
-/**
- * CPU用の3枚デッキをランダムに選出する
- * 所持カードが6枚以上の場合は重複なし、6枚未満の場合は重複を許可して3枚選ぶ
- */
 export function buildCpuDeck(allCards) {
   if (allCards.length === 0) return [];
 
@@ -78,8 +87,9 @@ export function buildCpuDeck(allCards) {
 }
 
 /**
- * 基礎ダメージ計算式:
- * max(5, floor((攻撃側ATK - 防御側DEF * 0.5) * 属性倍率 * スキル倍率))
+ * 基礎ダメージ計算:
+ * - buff_atk中: ATK 1.3倍
+ * - taunt_guard中: DEF 2.0倍（ただし ignoreDef=true の場合は上昇分も含めて DEF=0）
  */
 export function calculateDamage(
   attacker,
@@ -90,7 +100,9 @@ export function calculateDamage(
   const effectiveAtk = attacker.hasAtkBuff
     ? attacker.card.atk * 1.3
     : attacker.card.atk;
-  const effectiveDef = ignoreDef ? 0 : defender.card.def;
+  const baseDef =
+    defender.tauntGuardTurns > 0 ? defender.card.def * 2.0 : defender.card.def;
+  const effectiveDef = ignoreDef ? 0 : baseDef;
   const elementMult = getElementMultiplier(
     attacker.card.element,
     defender.card.element
@@ -107,19 +119,17 @@ export function calculateDamage(
   };
 }
 
-/**
- * CPUの行動を1手決定する
- * 生存カードからランダムで1枚選び、CTが0ならスキル優先、CT中なら通常攻撃
- */
 function decideCpuAction(enemyUnits, playerUnits) {
   const aliveEnemies = enemyUnits.filter((u) => u.currentHp > 0);
   const alivePlayers = playerUnits.filter((u) => u.currentHp > 0);
 
-  const actor =
-    aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
-  const target =
-    alivePlayers[Math.floor(Math.random() * alivePlayers.length)];
+  const actor = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
   const actionType = actor.currentCooldown === 0 ? "skill" : "attack";
+
+  const forcedTarget = getActiveTauntUnit(playerUnits);
+  const target =
+    forcedTarget ||
+    alivePlayers[Math.floor(Math.random() * alivePlayers.length)];
 
   return {
     actorUid: actor.uid,
@@ -134,29 +144,20 @@ function formatElementNote(mult) {
   return "";
 }
 
-/**
- * 1ターン分の戦闘処理を実行し、更新後の状態とログ・勝敗を返す
- */
-export function executeBattleTurn({
+export function buildTurnActionQueue({
   playerUnits,
   enemyUnits,
   playerAction,
-  turnNumber,
 }) {
-  const nextPlayers = playerUnits.map((u) => ({ ...u }));
-  const nextEnemies = enemyUnits.map((u) => ({ ...u }));
-  const turnLogs = [`--- 第 ${turnNumber} ターン ---`];
+  const cpuAction = decideCpuAction(enemyUnits, playerUnits);
 
-  const cpuAction = decideCpuAction(nextEnemies, nextPlayers);
+  const pActorInit = playerUnits.find((u) => u.uid === playerAction.actorUid);
+  const eActorInit = enemyUnits.find((u) => u.uid === cpuAction.actorUid);
 
-  const pActorInit = nextPlayers.find((u) => u.uid === playerAction.actorUid);
-  const eActorInit = nextEnemies.find((u) => u.uid === cpuAction.actorUid);
-
-  // 行動順決定: SPDが高い方が先攻（同値はプレイヤー先攻）
   const playerFirst =
     (pActorInit?.card.spd ?? 0) >= (eActorInit?.card.spd ?? 0);
 
-  const steps = playerFirst
+  return playerFirst
     ? [
         { side: "player", action: playerAction },
         { side: "enemy", action: cpuAction },
@@ -165,155 +166,233 @@ export function executeBattleTurn({
         { side: "enemy", action: cpuAction },
         { side: "player", action: playerAction },
       ];
+}
 
-  for (const step of steps) {
-    const allies = step.side === "player" ? nextPlayers : nextEnemies;
-    const opponents = step.side === "player" ? nextEnemies : nextPlayers;
-    const sidePrefix = step.side === "player" ? "[自軍]" : "[相手]";
+export function executeSingleStep({ playerUnits, enemyUnits, step }) {
+  const nextPlayers = playerUnits.map((u) => ({ ...u }));
+  const nextEnemies = enemyUnits.map((u) => ({ ...u }));
 
-    const actor = allies.find((u) => u.uid === step.action.actorUid);
-    if (!actor) continue;
+  const allies = step.side === "player" ? nextPlayers : nextEnemies;
+  const opponents = step.side === "player" ? nextEnemies : nextPlayers;
+  const sidePrefix = step.side === "player" ? "[自軍]" : "[相手]";
 
-    // 細部ルール1: 先攻の攻撃で後攻カードが倒れた場合は行動不能としてスキップ
-    if (actor.currentHp <= 0) {
-      turnLogs.push(
-        `${sidePrefix} ${actor.card.name} は戦闘不能のため行動できなかった！`
-      );
-      continue;
+  const actor = allies.find((u) => u.uid === step.action.actorUid);
+  if (!actor) {
+    return {
+      playerUnits: nextPlayers,
+      enemyUnits: nextEnemies,
+      log: null,
+      winner: null,
+      effect: null,
+    };
+  }
+
+  if (actor.currentHp <= 0) {
+    return {
+      playerUnits: nextPlayers,
+      enemyUnits: nextEnemies,
+      log: `${sidePrefix} ${actor.card.name} は戦闘不能のため行動できなかった！`,
+      winner: null,
+      effect: null,
+    };
+  }
+
+  const aliveOpponents = opponents.filter((u) => u.currentHp > 0);
+  if (aliveOpponents.length === 0) {
+    return {
+      playerUnits: nextPlayers,
+      enemyUnits: nextEnemies,
+      log: null,
+      winner: step.side === "player" ? "player" : "enemy",
+      effect: null,
+    };
+  }
+
+  // 相手チームに挑発中のユニットがいる場合、攻撃行動のターゲットを強制上書き
+  const activeTaunter = getActiveTauntUnit(opponents);
+  let target = activeTaunter || opponents.find((u) => u.uid === step.action.targetUid);
+  if (!target || target.currentHp <= 0) {
+    target = aliveOpponents[0];
+  }
+
+  let log = "";
+  let effect = null;
+
+  if (step.action.actionType === "attack") {
+    const { damage, elementMult, usedBuff } = calculateDamage(
+      actor,
+      target,
+      1.0,
+      false
+    );
+    target.currentHp = Math.max(0, target.currentHp - damage);
+    if (target.currentHp === 0) {
+      target.tauntGuardTurns = 0;
+    }
+    if (usedBuff) {
+      actor.hasAtkBuff = false;
     }
 
-    const aliveOpponents = opponents.filter((u) => u.currentHp > 0);
-    if (aliveOpponents.length === 0) {
-      break;
-    }
+    const tauntNote = activeTaunter ? "(挑発により対象強制)" : "";
+    const buffNote = usedBuff ? "(ATK1.3倍消費)" : "";
+    const elemNote = formatElementNote(elementMult);
+    const koNote =
+      target.currentHp === 0 ? ` → ${target.card.name} は倒れた！` : "";
 
-    let target = opponents.find((u) => u.uid === step.action.targetUid);
-    if (!target || target.currentHp <= 0) {
-      target = aliveOpponents[0];
-    }
+    log = `${sidePrefix} ${actor.card.name} の通常攻撃！ ${target.card.name} に ${damage} ダメージ${tauntNote}${buffNote}${elemNote}${koNote}`;
+    effect = {
+      actorUid: actor.uid,
+      actorSide: step.side,
+      targetUid: target.uid,
+      type: "slash",
+      popupText: `-${damage}${elementMult > 1 ? "!" : ""}`,
+      isPositive: false,
+    };
+  } else if (step.action.actionType === "skill") {
+    const skillType = actor.card.skill_type;
+    const skillName = actor.card.skill_name;
 
-    if (step.action.actionType === "attack") {
+    if (skillType === "heavy_attack") {
       const { damage, elementMult, usedBuff } = calculateDamage(
         actor,
         target,
-        1.0,
+        1.5,
         false
       );
       target.currentHp = Math.max(0, target.currentHp - damage);
+      if (target.currentHp === 0) {
+        target.tauntGuardTurns = 0;
+      }
       if (usedBuff) {
         actor.hasAtkBuff = false;
       }
 
+      const tauntNote = activeTaunter ? "(挑発により対象強制)" : "";
       const buffNote = usedBuff ? "(ATK1.3倍消費)" : "";
       const elemNote = formatElementNote(elementMult);
       const koNote =
         target.currentHp === 0 ? ` → ${target.card.name} は倒れた！` : "";
 
-      turnLogs.push(
-        `${sidePrefix} ${actor.card.name} の通常攻撃！ ${target.card.name} に ${damage} ダメージ${buffNote}${elemNote}${koNote}`
+      log = `${sidePrefix} ${actor.card.name} のスキル「${skillName}」！ ${target.card.name} に ${damage} ダメージ${tauntNote}${buffNote}${elemNote}${koNote}`;
+      effect = {
+        actorUid: actor.uid,
+        actorSide: step.side,
+        targetUid: target.uid,
+        type: "heavy_slash",
+        popupText: `-${damage}!!`,
+        isPositive: false,
+      };
+    } else if (skillType === "pierce") {
+      const { damage, elementMult, usedBuff } = calculateDamage(
+        actor,
+        target,
+        1.0,
+        true
       );
-    } else if (step.action.actionType === "skill") {
-      const skillType = actor.card.skill_type;
-      const skillName = actor.card.skill_name;
-
-      if (skillType === "heavy_attack") {
-        const { damage, elementMult, usedBuff } = calculateDamage(
-          actor,
-          target,
-          1.5,
-          false
-        );
-        target.currentHp = Math.max(0, target.currentHp - damage);
-        if (usedBuff) {
-          actor.hasAtkBuff = false;
-        }
-
-        const buffNote = usedBuff ? "(ATK1.3倍消費)" : "";
-        const elemNote = formatElementNote(elementMult);
-        const koNote =
-          target.currentHp === 0 ? ` → ${target.card.name} は倒れた！` : "";
-
-        turnLogs.push(
-          `${sidePrefix} ${actor.card.name} のスキル「${skillName}」！ ${target.card.name} に ${damage} ダメージ${buffNote}${elemNote}${koNote}`
-        );
-      } else if (skillType === "pierce") {
-        const { damage, elementMult, usedBuff } = calculateDamage(
-          actor,
-          target,
-          1.0,
-          true
-        );
-        target.currentHp = Math.max(0, target.currentHp - damage);
-        if (usedBuff) {
-          actor.hasAtkBuff = false;
-        }
-
-        const buffNote = usedBuff ? "(ATK1.3倍消費)" : "";
-        const elemNote = formatElementNote(elementMult);
-        const koNote =
-          target.currentHp === 0 ? ` → ${target.card.name} は倒れた！` : "";
-
-        turnLogs.push(
-          `${sidePrefix} ${actor.card.name} のスキル「${skillName}」(防御貫通)！ ${target.card.name} に ${damage} ダメージ${buffNote}${elemNote}${koNote}`
-        );
-      } else if (skillType === "buff_atk") {
-        actor.hasAtkBuff = true;
-        turnLogs.push(
-          `${sidePrefix} ${actor.card.name} のスキル「${skillName}」！ 次の攻撃1回のATKが1.3倍になる！`
-        );
-      } else if (skillType === "heal") {
-        const healAmount = Math.floor(actor.maxHp * 0.3);
-        const prevHp = actor.currentHp;
-        actor.currentHp = Math.min(actor.maxHp, actor.currentHp + healAmount);
-        const actualHeal = actor.currentHp - prevHp;
-        turnLogs.push(
-          `${sidePrefix} ${actor.card.name} のスキル「${skillName}」！ 自身のHPが ${actualHeal} 回復した！`
-        );
+      target.currentHp = Math.max(0, target.currentHp - damage);
+      if (target.currentHp === 0) {
+        target.tauntGuardTurns = 0;
+      }
+      if (usedBuff) {
+        actor.hasAtkBuff = false;
       }
 
-      // スキル使用後にクールタイムを設定
-      actor.currentCooldown = actor.card.skill_cooldown;
-    }
+      const tauntNote = activeTaunter ? "(挑発により対象強制)" : "";
+      const buffNote = usedBuff ? "(ATK1.3倍消費)" : "";
+      const elemNote = formatElementNote(elementMult);
+      const koNote =
+        target.currentHp === 0 ? ` → ${target.card.name} は倒れた！` : "";
 
-    // ステップごとの全滅判定
-    const allEnemiesDefeated = nextEnemies.every((u) => u.currentHp <= 0);
-    const allPlayersDefeated = nextPlayers.every((u) => u.currentHp <= 0);
-    if (allEnemiesDefeated) {
-      turnLogs.push("相手チームが全滅した！ プレイヤーの勝利！");
-      return {
-        playerUnits: nextPlayers,
-        enemyUnits: nextEnemies,
-        logs: turnLogs,
-        winner: "player",
+      log = `${sidePrefix} ${actor.card.name} のスキル「${skillName}」(防御貫通)！ ${target.card.name} に ${damage} ダメージ${tauntNote}${buffNote}${elemNote}${koNote}`;
+      effect = {
+        actorUid: actor.uid,
+        actorSide: step.side,
+        targetUid: target.uid,
+        type: "pierce",
+        popupText: `-${damage} 貫通`,
+        isPositive: false,
+      };
+    } else if (skillType === "buff_atk") {
+      actor.hasAtkBuff = true;
+      log = `${sidePrefix} ${actor.card.name} のスキル「${skillName}」！ 次の攻撃1回のATKが1.3倍になる！`;
+      effect = {
+        actorUid: actor.uid,
+        actorSide: step.side,
+        targetUid: actor.uid,
+        type: "buff",
+        popupText: "ATK 1.3倍!",
+        isPositive: true,
+      };
+    } else if (skillType === "heal") {
+      const healAmount = Math.floor(actor.maxHp * 0.3);
+      const prevHp = actor.currentHp;
+      actor.currentHp = Math.min(actor.maxHp, actor.currentHp + healAmount);
+      const actualHeal = actor.currentHp - prevHp;
+      log = `${sidePrefix} ${actor.card.name} のスキル「${skillName}」！ 自身のHPが ${actualHeal} 回復した！`;
+      effect = {
+        actorUid: actor.uid,
+        actorSide: step.side,
+        targetUid: actor.uid,
+        type: "heal",
+        popupText: `+${actualHeal}`,
+        isPositive: true,
+      };
+    } else if (skillType === "taunt_guard") {
+      // 同一チーム内の複数挑発は後発で上書き（最大1体）
+      for (const ally of allies) {
+        ally.tauntGuardTurns = 0;
+      }
+      // 発動ターンを含め2ターン持続（ターン終了時に-1される）
+      actor.tauntGuardTurns = 2;
+      log = `${sidePrefix} ${actor.card.name} のスキル「${skillName}」！ DEFが2倍になり、敵全体を2ターン挑発した！`;
+      effect = {
+        actorUid: actor.uid,
+        actorSide: step.side,
+        targetUid: actor.uid,
+        type: "taunt_guard",
+        popupText: "DEF2倍＆挑発!",
+        isPositive: true,
       };
     }
-    if (allPlayersDefeated) {
-      turnLogs.push("自軍チームが全滅した... プレイヤーの敗北...");
-      return {
-        playerUnits: nextPlayers,
-        enemyUnits: nextEnemies,
-        logs: turnLogs,
-        winner: "enemy",
-      };
-    }
+
+    actor.currentCooldown = actor.card.skill_cooldown;
   }
 
-  // 細部ルール3: ターン終了時に生存カード全員の残りCTを1減少（下限0）
-  for (const unit of nextPlayers) {
-    if (unit.currentHp > 0 && unit.currentCooldown > 0) {
-      unit.currentCooldown = Math.max(0, unit.currentCooldown - 1);
-    }
-  }
-  for (const unit of nextEnemies) {
-    if (unit.currentHp > 0 && unit.currentCooldown > 0) {
-      unit.currentCooldown = Math.max(0, unit.currentCooldown - 1);
-    }
+  let winner = null;
+  if (nextEnemies.every((u) => u.currentHp <= 0)) {
+    winner = "player";
+  } else if (nextPlayers.every((u) => u.currentHp <= 0)) {
+    winner = "enemy";
   }
 
   return {
     playerUnits: nextPlayers,
     enemyUnits: nextEnemies,
-    logs: turnLogs,
-    winner: null,
+    log,
+    winner,
+    effect,
+  };
+}
+
+/**
+ * ターン終了時の状態更新:
+ * - 生存カード全員の残りCTを1減少（下限0）
+ * - 生存カードの防御＆挑発残りターンを1減少（下限0）
+ */
+export function applyEndOfTurnEffects({ playerUnits, enemyUnits }) {
+  const tickUnit = (unit) => {
+    if (unit.currentHp <= 0) {
+      return { ...unit, tauntGuardTurns: 0 };
+    }
+    return {
+      ...unit,
+      currentCooldown: Math.max(0, unit.currentCooldown - 1),
+      tauntGuardTurns: Math.max(0, unit.tauntGuardTurns - 1),
+    };
+  };
+
+  return {
+    playerUnits: playerUnits.map(tickUnit),
+    enemyUnits: enemyUnits.map(tickUnit),
   };
 }
